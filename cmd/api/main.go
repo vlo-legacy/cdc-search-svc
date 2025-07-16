@@ -1,0 +1,137 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+	"time"
+
+	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/env"
+
+	"github.com/go-redis/redis/v8"
+	"github.com/segmentio/kafka-go"
+	"go.uber.org/zap"
+)
+
+func main() {
+	args := os.Args
+	cmd := "serve"
+	if len(args) > 1 {
+		cmd = args[1]
+	}
+
+	switch cmd {
+	case "serve":
+		startApp()
+	case "redis-migrate":
+		runRedisMigrations()
+	default:
+		log.Fatalf("Unknown command: %s", cmd)
+	}
+}
+
+func startApp() {
+	cfg := config{
+		port: env.GetInt("PORT", 4000),
+		redisCfg: redisConfig{
+			addr:     env.GetString("REDIS_ADDR", "localhost:6379"),
+			username: env.GetString("REDIS_USERNAME", ""),
+			password: env.GetString("REDIS_PASSWORD", ""),
+			db:       env.GetInt("REDIS_DB", 0),
+		},
+		env:     env.GetString("ENV", "development"),
+		version: env.GetString("SERVICE_VERSION", "1.0.0"),
+		kafkaCfg: kafkaConfig{
+			brokers: strings.Split(env.GetString("KAFKA_BROKERS", "localhost:9092"), ","),
+		},
+	}
+
+	logger := zap.Must(zap.NewProduction()).Sugar()
+	defer logger.Sync()
+
+	redisClient := redis.NewClient(&redis.Options{
+		Addr:     cfg.redisCfg.addr,
+		Username: cfg.redisCfg.username,
+		Password: cfg.redisCfg.password,
+		DB:       cfg.redisCfg.db,
+	})
+
+	defer redisClient.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := redisClient.Ping(ctx).Err(); err != nil {
+		logger.Fatalf("failed to connect to Redis: %v", err)
+	} else {
+		logger.Info("Redis cache connection established")
+	}
+
+	kafkaWriter := &kafka.Writer{
+		Addr:         kafka.TCP(cfg.kafkaCfg.brokers...),
+		RequiredAcks: kafka.RequireAll,
+	}
+	defer kafkaWriter.Close()
+
+	app := &application{
+		config:      cfg,
+		redisClient: redisClient,
+		logger:      logger,
+		kafkaWriter: kafkaWriter,
+	}
+
+	mux := app.mount()
+	if err := app.run(mux); err != nil {
+		logger.Fatalw("server exited with error", "error", err)
+	}
+}
+
+func runRedisMigrations() {
+	logger := zap.Must(zap.NewProduction()).Sugar()
+	defer logger.Sync()
+
+	redisAddr := env.GetString("REDIS_ADDR", "")
+	if redisAddr == "" {
+		logger.Fatal("REDIS_ADDR env is required")
+	}
+
+	redisClient := redis.NewClient(&redis.Options{
+		Addr:     redisAddr,
+		Username: env.GetString("REDIS_USERNAME", ""),
+		Password: env.GetString("REDIS_PASSWORD", ""),
+		DB:       env.GetInt("REDIS_DB", 0),
+	})
+	defer redisClient.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := redisClient.Ping(ctx).Err(); err != nil {
+		logger.Fatalf("failed to connect to Redis: %v", err)
+	}
+	logger.Info("Redis cache connection established")
+
+	if err := createIdentifyIndex(ctx, logger, redisClient); err != nil {
+		logger.Fatalf("failed to create identity profile index: %v", err)
+	}
+
+	logger.Info("All Redis indexes created (or already exist)")
+}
+
+func createIdentifyIndex(ctx context.Context, logger *zap.SugaredLogger, rdb *redis.Client) error {
+	err := rdb.Do(ctx, "FT.CREATE", "idx:identify", "ON", "JSON",
+		"PREFIX", "1", "identify:",
+		"SCHEMA",
+		"$.name", "AS", "name", "TEXT",
+		"$.number", "AS", "number", "TAG",
+		"$.type", "AS", "type", "NUMERIC",
+	).Err()
+
+	if err != nil && !strings.Contains(err.Error(), "Index already exists") {
+		return fmt.Errorf("failed to create Redis index idx:identify: %w", err)
+	}
+
+	logger.Info("Ensured Redis index: idx:identify")
+	return nil
+}

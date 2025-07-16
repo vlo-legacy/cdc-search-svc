@@ -1,0 +1,78 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"runtime/debug"
+	"time"
+
+	"github.com/go-redis/redis/v8"
+	"github.com/nyaruka/phonenumbers"
+)
+
+func (app *application) background(fn func()) {
+	app.wg.Add(1)
+
+	go func() {
+		defer app.wg.Done()
+
+		defer func() {
+			if err := recover(); err != nil {
+				app.logger.Errorw("background goroutine panicked",
+					"error", err,
+					"stacktrace", string(debug.Stack()),
+				)
+			}
+		}()
+		fn()
+	}()
+}
+
+func GetOrSetCache[T any](ctx context.Context, app *application, key string, ttl time.Duration, loader func() (T, error)) (T, error) {
+	var zero T
+
+	val, err := app.redisClient.Get(ctx, key).Result()
+	if err == nil {
+		var result T
+		if unmarshalErr := json.Unmarshal([]byte(val), &result); unmarshalErr == nil {
+			return result, nil
+		} else {
+			app.logger.Errorf("Error unmarshaling cache key %s: %v. Removing bad cache entry.", key, unmarshalErr)
+			app.redisClient.Del(ctx, key)
+		}
+	} else if err != redis.Nil {
+		app.logger.Errorf("Error getting cache key %s from Redis: %v", key, err)
+		return zero, err
+	}
+
+	// Cache miss or unmarshal failure: Load data using the provided loader function
+	result, loadErr := loader()
+	if loadErr != nil {
+		app.logger.Errorf("Error loading data for cache key %s: %v", key, loadErr)
+		return zero, loadErr
+	}
+
+	data, marshalErr := json.Marshal(result)
+	if marshalErr == nil {
+		setErr := app.redisClient.Set(ctx, key, data, ttl).Err()
+		if setErr != nil {
+			app.logger.Errorf("Error setting cache key %s in Redis: %v", key, setErr)
+		}
+	} else {
+		app.logger.Errorf("Error marshaling data for cache key %s: %v. Data will not be cached.", key, marshalErr)
+	}
+
+	return result, nil
+}
+
+func normalizePhoneNumber(raw string) (string, error) {
+	num, err := phonenumbers.Parse(raw, "VN")
+	if err != nil {
+		return "", fmt.Errorf("invalid phone number format")
+	}
+	if !phonenumbers.IsValidNumber(num) {
+		return "", fmt.Errorf("not a valid phone number")
+	}
+	return phonenumbers.Format(num, phonenumbers.E164), nil
+}
