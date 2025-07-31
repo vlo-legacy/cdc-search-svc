@@ -123,9 +123,10 @@ func createIdentifyIndex(ctx context.Context, logger *zap.SugaredLogger, rdb *re
 	err := rdb.Do(ctx, "FT.CREATE", "idx:identify", "ON", "JSON",
 		"PREFIX", "1", "identify:",
 		"SCHEMA",
+		"$.type", "AS", "type", "TAG",
 		"$.name", "AS", "name", "TEXT",
 		"$.number", "AS", "number", "TAG",
-		"$.type", "AS", "type", "NUMERIC",
+		"$.phone_type", "AS", "phone_type", "TAG",
 	).Err()
 
 	if err != nil && !strings.Contains(err.Error(), "Index already exists") {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/segmentio/kafka-go"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
@@ -30,13 +31,14 @@ type PhoneNumberEventPayload struct {
 }
 
 type PhoneProfile struct {
-	ID             string  `json:"phone_id"`
-	UserID         *string `json:"user_id"`
-	Number         string  `json:"number"`
-	Name           *string `json:"name"`
-	Classification int     `json:"classification"`
-	PhoneType      int     `json:"phone_type"`
-	Type           int     `json:"type"`
+	ID             string   `json:"phone_id"`
+	UserID         *string  `json:"user_id"`
+	Number         string   `json:"number"`
+	Name           *string  `json:"name"`
+	Classification string   `json:"classification"`
+	PhoneType      string   `json:"phone_type"`
+	Type           string   `json:"type"`
+	SpamScore      *float64 `json:"spam_score"`
 }
 
 func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Message) error {
@@ -51,7 +53,6 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 
 	switch wrapper.Payload.Op {
 	case "c", "u":
-		// Create or Update: focus on `after` state
 		if wrapper.Payload.After == nil {
 			app.logger.Warnf("op=%s but after is nil", wrapper.Payload.Op)
 			return nil
@@ -62,9 +63,10 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			UserID:         wrapper.Payload.After.UserID,
 			Number:         wrapper.Payload.After.Phone,
 			Name:           wrapper.Payload.After.Name,
-			Classification: wrapper.Payload.After.Classification,
-			PhoneType:      wrapper.Payload.After.Type,
-			Type:           1,
+			Classification: strconv.Itoa(wrapper.Payload.After.Classification),
+			PhoneType:      strconv.Itoa(wrapper.Payload.After.Type),
+			Type:           "1", // fixed for phone profile
+			SpamScore:      wrapper.Payload.After.SpamScore,
 		}
 
 		data, err := json.Marshal(profile)
