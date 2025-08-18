@@ -148,6 +148,7 @@ func (app *application) handleShutdown(srv *http.Server, cancel context.CancelFu
 func (app *application) startKafkaConsumers(ctx context.Context) {
 	topicHandlers := map[string]func(context.Context, kafka.Message) error{
 		consts.PHONE_NUMBER_TOPIC: app.handlePhoneNumberMessage,
+		consts.BANK_ACCOUNT_TOPIC: app.handleBankAccountMessage,
 	}
 
 	for topic, handler := range topicHandlers {

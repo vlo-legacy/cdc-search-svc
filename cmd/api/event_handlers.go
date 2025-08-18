@@ -30,6 +30,21 @@ type PhoneNumberEventPayload struct {
 	Op     string           `json:"op"` // "c", "u", "d"
 }
 
+type BankAccountData struct {
+	ID            string `json:"id"`
+	AccountName   string `json:"account_name"`
+	AccountNumber string `json:"account_number"`
+	Status        string `json:"status"`
+	BankID        string `json:"bank_id"`
+	CountryID     string `json:"country_id"`
+}
+
+type BankAccountEventPayload struct {
+	Before *BankAccountData `json:"before"`
+	After  *BankAccountData `json:"after"`
+	Op     string           `json:"op"` // "c", "u", "d"
+}
+
 type PhoneProfile struct {
 	ID             string   `json:"phone_id"`
 	UserID         *string  `json:"user_id"`
@@ -39,6 +54,13 @@ type PhoneProfile struct {
 	PhoneType      string   `json:"phone_type"`
 	Type           string   `json:"type"`
 	SpamScore      *float64 `json:"spam_score"`
+}
+
+type BankAccountProfile struct {
+	ID            string `json:"bank_account_id"`
+	AccountName   string `json:"account_name"`
+	AccountNumber string `json:"account_number"`
+	BankID        string `json:"bank_id"`
 }
 
 func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Message) error {
@@ -90,6 +112,64 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 		}
 
 		redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.ID)
+		err := app.redisClient.Del(ctx, redisKey).Err()
+		if err != nil {
+			app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
+			return err
+		}
+
+	default:
+		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
+	}
+
+	return nil
+}
+
+func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Message) error {
+	var wrapper struct {
+		Payload BankAccountEventPayload `json:"payload"`
+	}
+
+	if err := json.Unmarshal(m.Value, &wrapper); err != nil {
+		app.logger.Errorf("failed to parse Kafka message: %v", err)
+		return err
+	}
+
+	switch wrapper.Payload.Op {
+	case "c", "u":
+		if wrapper.Payload.After == nil {
+			app.logger.Warnf("op=%s but after is nil", wrapper.Payload.Op)
+			return nil
+		}
+
+		profile := BankAccountProfile{
+			ID:            wrapper.Payload.After.ID,
+			AccountName:   wrapper.Payload.After.AccountName,
+			AccountNumber: wrapper.Payload.After.AccountNumber,
+			BankID:        wrapper.Payload.After.BankID,
+		}
+
+		data, err := json.Marshal(profile)
+		if err != nil {
+			app.logger.Errorf("failed to marshal identity profile: %v", err)
+			return err
+		}
+
+		redisKey := fmt.Sprintf("%s:%s", consts.BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.After.ID)
+		err = app.redisClient.Do(ctx, "JSON.SET", redisKey, "$", string(data)).Err()
+		if err != nil {
+			app.logger.Errorf("failed to write to Redis: %v", err)
+			return err
+		}
+
+	case "d":
+		// Delete: only `before` is present
+		if wrapper.Payload.Before == nil {
+			app.logger.Warn("op=d but before is nil")
+			return nil
+		}
+
+		redisKey := fmt.Sprintf("%s:%s", consts.BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.Before.ID)
 		err := app.redisClient.Del(ctx, redisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
