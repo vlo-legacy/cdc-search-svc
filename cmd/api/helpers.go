@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-redis/redis/v8"
 	"github.com/nyaruka/phonenumbers"
+	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
 )
 
 func (app *application) background(fn func()) {
@@ -75,4 +76,12 @@ func normalizePhoneNumber(raw string) (string, error) {
 		return "", fmt.Errorf("not a valid phone number")
 	}
 	return phonenumbers.Format(num, phonenumbers.E164), nil
+}
+
+func concatPathImage(path string) string {
+	if path == "" {
+		return ""
+	}
+
+	return fmt.Sprintf("%s%s", consts.FILE_PATH_PREFIX, path)
 }
