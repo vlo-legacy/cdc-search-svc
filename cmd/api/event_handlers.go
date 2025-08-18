@@ -60,7 +60,9 @@ type BankAccountProfile struct {
 	ID            string `json:"bank_account_id"`
 	AccountName   string `json:"account_name"`
 	AccountNumber string `json:"account_number"`
-	BankID        string `json:"bank_id"`
+	BankCode      string `json:"bank_code"`
+	BankName      string `json:"bank_name"`
+	BankImageUrl  string `json:"bank_image_url"`
 }
 
 func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Message) error {
@@ -142,11 +144,19 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 			return nil
 		}
 
+		bank, err := app.store.Banks.GetByID(ctx, wrapper.Payload.After.BankID)
+		if err != nil {
+			app.logger.Errorf("failed to get bank: %v", err)
+			return err
+		}
+
 		profile := BankAccountProfile{
 			ID:            wrapper.Payload.After.ID,
 			AccountName:   wrapper.Payload.After.AccountName,
 			AccountNumber: wrapper.Payload.After.AccountNumber,
-			BankID:        wrapper.Payload.After.BankID,
+			BankCode:      bank.Code,
+			BankName:      bank.Name,
+			BankImageUrl:  concatPathImage(bank.ImageUrl),
 		}
 
 		data, err := json.Marshal(profile)

@@ -19,11 +19,13 @@ import (
 	"github.com/swaggo/swag/example/basic/docs"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/env"
+	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/store"
 	"go.uber.org/zap"
 )
 
 type application struct {
 	config      config
+	store       store.Storage
 	logger      *zap.SugaredLogger
 	wg          sync.WaitGroup
 	redisClient *redis.Client
@@ -32,10 +34,19 @@ type application struct {
 
 type config struct {
 	port     int
+	db       dbConfig
 	env      string
 	version  string
 	redisCfg redisConfig
 	kafkaCfg kafkaConfig
+}
+
+type dbConfig struct {
+	dsn          string
+	maxOpenConns int
+	maxIdleConns int
+	maxIdleTime  string
+	maxLifetime  string
 }
 
 type redisConfig struct {

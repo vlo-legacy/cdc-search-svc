@@ -5,3 +5,4 @@ export REDIS_DB=0
 export REDIS_USERNAME=
 export REDIS_PASSWORD=
 export KAFKA_BROKERS=localhost:9092
+export DB_DSN=postgres://admin:adminpassword@localhost:5432/socialnetwork?sslmode=disable

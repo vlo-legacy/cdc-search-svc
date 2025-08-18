@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/db"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/env"
+	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/store"
 
 	"github.com/go-redis/redis/v8"
 	"github.com/segmentio/kafka-go"
@@ -35,6 +37,13 @@ func main() {
 func startApp() {
 	cfg := config{
 		port: env.GetInt("PORT", 4000),
+		db: dbConfig{
+			dsn:          env.GetString("DB_DSN", ""),
+			maxOpenConns: env.GetInt("DB_MAX_OPEN_CONNS", 30),
+			maxIdleConns: env.GetInt("DB_MAX_IDLE_CONNS", 30),
+			maxIdleTime:  env.GetString("DB_MAX_IDLE_TIME", "15m"),
+			maxLifetime:  env.GetString("DB_MAX_LIFETIME", "0m"),
+		},
 		redisCfg: redisConfig{
 			addr:     env.GetString("REDIS_ADDR", "localhost:6379"),
 			username: env.GetString("REDIS_USERNAME", ""),
@@ -50,6 +59,21 @@ func startApp() {
 
 	logger := zap.Must(zap.NewProduction()).Sugar()
 	defer logger.Sync()
+
+	db, err := db.New(
+		cfg.db.dsn,
+		cfg.db.maxOpenConns,
+		cfg.db.maxIdleConns,
+		cfg.db.maxIdleTime,
+		cfg.db.maxLifetime,
+	)
+	if err != nil {
+		logger.Fatal(err)
+	}
+	defer db.Close()
+	logger.Info("database connection pool established")
+
+	store := store.NewStorage(db)
 
 	redisClient := redis.NewClient(&redis.Options{
 		Addr:     cfg.redisCfg.addr,
@@ -76,6 +100,7 @@ func startApp() {
 
 	app := &application{
 		config:      cfg,
+		store:       store,
 		redisClient: redisClient,
 		logger:      logger,
 		kafkaWriter: kafkaWriter,
