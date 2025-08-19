@@ -57,12 +57,12 @@ type PhoneProfile struct {
 }
 
 type BankAccountProfile struct {
-	ID            string `json:"bank_account_id"`
-	AccountName   string `json:"account_name"`
-	AccountNumber string `json:"account_number"`
-	BankCode      string `json:"bank_code"`
-	BankName      string `json:"bank_name"`
-	BankImageUrl  string `json:"bank_image_url"`
+	ID           string `json:"bank_account_id"`
+	Name         string `json:"name"`
+	Number       string `json:"number"`
+	BankCode     string `json:"bank_code"`
+	BankName     string `json:"bank_name"`
+	BankImageUrl string `json:"bank_image_url"`
 }
 
 func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Message) error {
@@ -151,12 +151,12 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 		}
 
 		profile := BankAccountProfile{
-			ID:            wrapper.Payload.After.ID,
-			AccountName:   wrapper.Payload.After.AccountName,
-			AccountNumber: wrapper.Payload.After.AccountNumber,
-			BankCode:      bank.Code,
-			BankName:      bank.Name,
-			BankImageUrl:  concatPathImage(bank.ImageUrl),
+			ID:           wrapper.Payload.After.ID,
+			Name:         wrapper.Payload.After.AccountName,
+			Number:       wrapper.Payload.After.AccountNumber,
+			BankCode:     bank.Code,
+			BankName:     bank.Name,
+			BankImageUrl: concatPathImage(bank.ImageUrl),
 		}
 
 		data, err := json.Marshal(profile)
