@@ -31,12 +31,12 @@ type PhoneNumberEventPayload struct {
 }
 
 type BankAccountData struct {
-	ID            string `json:"id"`
-	AccountName   string `json:"account_name"`
-	AccountNumber string `json:"account_number"`
-	Status        string `json:"status"`
-	BankID        string `json:"bank_id"`
-	CountryID     string `json:"country_id"`
+	ID            string  `json:"id"`
+	AccountName   *string `json:"account_name"`
+	AccountNumber string  `json:"account_number"`
+	Status        string  `json:"status"`
+	BankID        string  `json:"bank_id"`
+	CountryID     string  `json:"country_id"`
 }
 
 type BankAccountEventPayload struct {
@@ -50,6 +50,7 @@ type PhoneProfile struct {
 	UserID         *string  `json:"user_id"`
 	Number         string   `json:"number"`
 	Name           *string  `json:"name"`
+	NormalizedName *string  `json:"normalized_name"`
 	Classification string   `json:"classification"`
 	PhoneType      string   `json:"phone_type"`
 	Type           string   `json:"type"`
@@ -57,12 +58,13 @@ type PhoneProfile struct {
 }
 
 type BankAccountProfile struct {
-	ID           string `json:"bank_account_id"`
-	Name         string `json:"name"`
-	Number       string `json:"number"`
-	BankCode     string `json:"bank_code"`
-	BankName     string `json:"bank_name"`
-	BankImageUrl string `json:"bank_image_url"`
+	ID             string  `json:"bank_account_id"`
+	Name           string  `json:"name"`
+	NormalizedName *string `json:"normalized_name"`
+	Number         string  `json:"number"`
+	BankCode       string  `json:"bank_code"`
+	BankName       string  `json:"bank_name"`
+	BankImageUrl   string  `json:"bank_image_url"`
 }
 
 func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Message) error {
@@ -82,11 +84,18 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			return nil
 		}
 
+		var normalizedName *string
+		if wrapper.Payload.After.Name != nil {
+			n := normalizeVietnameseName(*wrapper.Payload.After.Name)
+			normalizedName = &n
+		}
+
 		profile := PhoneProfile{
 			ID:             wrapper.Payload.After.ID,
 			UserID:         wrapper.Payload.After.UserID,
 			Number:         wrapper.Payload.After.Phone,
 			Name:           wrapper.Payload.After.Name,
+			NormalizedName: normalizedName,
 			Classification: strconv.Itoa(wrapper.Payload.After.Classification),
 			PhoneType:      strconv.Itoa(wrapper.Payload.After.Type),
 			Type:           "1", // fixed for phone profile
@@ -137,6 +146,12 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 		return err
 	}
 
+	var normalizedName *string
+	if wrapper.Payload.After.AccountName != nil {
+		n := normalizeVietnameseName(*wrapper.Payload.After.AccountName)
+		normalizedName = &n
+	}
+
 	switch wrapper.Payload.Op {
 	case "c", "u":
 		if wrapper.Payload.After == nil {
@@ -151,12 +166,13 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 		}
 
 		profile := BankAccountProfile{
-			ID:           wrapper.Payload.After.ID,
-			Name:         wrapper.Payload.After.AccountName,
-			Number:       wrapper.Payload.After.AccountNumber,
-			BankCode:     bank.Code,
-			BankName:     bank.Name,
-			BankImageUrl: concatPathImage(bank.ImageUrl),
+			ID:             wrapper.Payload.After.ID,
+			Name:           *wrapper.Payload.After.AccountName,
+			NormalizedName: normalizedName,
+			Number:         wrapper.Payload.After.AccountNumber,
+			BankCode:       bank.Code,
+			BankName:       bank.Name,
+			BankImageUrl:   concatPathImage(bank.ImageUrl),
 		}
 
 		data, err := json.Marshal(profile)
