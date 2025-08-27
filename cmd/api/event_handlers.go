@@ -102,16 +102,33 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			SpamScore:      wrapper.Payload.After.SpamScore,
 		}
 
+		// Example: Create pipe-separated string for search indexing
+		// profileIDString := buildPhoneProfileIDString(profile)
+		// Result: "123|user456|+84901234567|John Doe|1|1"
+
 		data, err := json.Marshal(profile)
 		if err != nil {
 			app.logger.Errorf("failed to marshal identity profile: %v", err)
 			return err
 		}
 
+		// Create pipe-separated string for search indexing
+		searchString := buildPhoneProfileIDString(profile)
+
 		redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.ID)
+
+		newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.Phone)
+
 		err = app.redisClient.Do(ctx, "JSON.SET", redisKey, "$", string(data)).Err()
 		if err != nil {
 			app.logger.Errorf("failed to write to Redis: %v", err)
+			return err
+		}
+
+		// Store the search string as a regular string value
+		err = app.redisClient.Set(ctx, newRedisKey, searchString, 0).Err()
+		if err != nil {
+			app.logger.Errorf("failed to write search string to Redis: %v", err)
 			return err
 		}
 
@@ -123,9 +140,18 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 		}
 
 		redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.ID)
+
+		newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.Phone)
+
 		err := app.redisClient.Del(ctx, redisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
+			return err
+		}
+
+		err = app.redisClient.Del(ctx, newRedisKey).Err()
+		if err != nil {
+			app.logger.Errorf("failed to delete Redis key %s: %v", newRedisKey, err)
 			return err
 		}
 
@@ -175,16 +201,31 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 			BankImageUrl:   concatPathImage(bank.ImageUrl),
 		}
 
+		// Example: Create pipe-separated string for search indexing
+		// profileIDString := buildBankAccountProfileIDString(profile)
+		// Result: "acc123|John Doe|john doe|123456789|VCB|Vietcombank"
+
 		data, err := json.Marshal(profile)
 		if err != nil {
 			app.logger.Errorf("failed to marshal identity profile: %v", err)
 			return err
 		}
 
+		// Create pipe-separated string for search indexing
+		searchString := buildBankAccountProfileIDString(profile)
+
 		redisKey := fmt.Sprintf("%s:%s", consts.BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.After.ID)
 		err = app.redisClient.Do(ctx, "JSON.SET", redisKey, "$", string(data)).Err()
 		if err != nil {
 			app.logger.Errorf("failed to write to Redis: %v", err)
+			return err
+		}
+
+		// Store the search string as a regular string value
+		searchRedisKey := fmt.Sprintf("%s:%s", consts.NEW_BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.After.AccountNumber)
+		err = app.redisClient.Set(ctx, searchRedisKey, searchString, 0).Err()
+		if err != nil {
+			app.logger.Errorf("failed to write search string to Redis: %v", err)
 			return err
 		}
 
@@ -199,6 +240,14 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 		err := app.redisClient.Del(ctx, redisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
+			return err
+		}
+
+		// Delete the search string as well
+		searchRedisKey := fmt.Sprintf("%s:%s", consts.NEW_BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.Before.AccountNumber)
+		err = app.redisClient.Del(ctx, searchRedisKey).Err()
+		if err != nil {
+			app.logger.Errorf("failed to delete search Redis key %s: %v", searchRedisKey, err)
 			return err
 		}
 

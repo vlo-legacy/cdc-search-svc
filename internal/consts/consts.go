@@ -6,3 +6,6 @@ const BANK_ACCOUNT_TOPIC = "vlo_contact.public.bank_account_blacklist"
 const PHONE_REDIS_KEY_PREFIX = "identify:profile"
 const BANK_ACCOUNT_REDIS_KEY_PREFIX = "identify:bank_account"
 const FILE_PATH_PREFIX = "/v1/file?filePath="
+
+const NEW_PHONE_REDIS_KEY_PREFIX = "contact:phone"
+const NEW_BANK_ACCOUNT_REDIS_KEY_PREFIX = "contact:bank_account"
