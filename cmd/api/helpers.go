@@ -112,3 +112,57 @@ func normalizeVietnameseName(name string) string {
 
 	return strings.TrimSpace(normalized)
 }
+
+// buildProfileIDString creates a pipe-separated string from profile fields
+// Format: ID|UserID|Number|Name|...
+func buildProfileIDString(fields ...string) string {
+	var result strings.Builder
+	for i, field := range fields {
+		if i > 0 {
+			result.WriteString("|")
+		}
+		if field != "" {
+			result.WriteString(field)
+		}
+	}
+	return result.String()
+}
+
+// buildPhoneProfileIDString creates a pipe-separated string for phone profile
+func buildPhoneProfileIDString(profile PhoneProfile) string {
+	userID := ""
+	if profile.UserID != nil {
+		userID = *profile.UserID
+	}
+
+	name := ""
+	if profile.Name != nil {
+		name = *profile.Name
+	}
+
+	return buildProfileIDString(
+		profile.ID,
+		userID,
+		profile.Number,
+		name,
+		profile.Classification,
+		profile.PhoneType,
+	)
+}
+
+// buildBankAccountProfileIDString creates a pipe-separated string for bank account profile
+func buildBankAccountProfileIDString(profile BankAccountProfile) string {
+	normalizedName := ""
+	if profile.NormalizedName != nil {
+		normalizedName = *profile.NormalizedName
+	}
+
+	return buildProfileIDString(
+		profile.ID,
+		profile.Name,
+		normalizedName,
+		profile.Number,
+		profile.BankCode,
+		profile.BankName,
+	)
+}
