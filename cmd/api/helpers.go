@@ -12,6 +12,7 @@ import (
 	"github.com/go-redis/redis/v8"
 	"github.com/nyaruka/phonenumbers"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
+	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/env"
 )
 
 func (app *application) background(fn func()) {
@@ -85,7 +86,9 @@ func concatPathImage(path string) string {
 		return ""
 	}
 
-	return fmt.Sprintf("%s%s", consts.FILE_PATH_PREFIX, path)
+	originUrl := env.GetString("ORIGIN_URL", "https://api6-vlo.osdev.cloud")
+
+	return fmt.Sprintf("%s%s%s", originUrl, consts.FILE_PATH_PREFIX, path)
 }
 
 func normalizeVietnameseName(name string) string {
