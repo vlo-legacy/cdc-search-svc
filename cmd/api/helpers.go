@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-redis/redis/v8"
 	"github.com/nyaruka/phonenumbers"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
+	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/env"
 )
 
 func (app *application) background(fn func()) {
@@ -84,7 +86,9 @@ func concatPathImage(path string) string {
 		return ""
 	}
 
-	return fmt.Sprintf("%s%s", consts.FILE_PATH_PREFIX, path)
+	originUrl := env.GetString("ORIGIN_URL", "https://api6-vlo.osdev.cloud")
+
+	return fmt.Sprintf("%s%s%s", originUrl, consts.FILE_PATH_PREFIX, path)
 }
 
 func normalizeVietnameseName(name string) string {
@@ -140,29 +144,33 @@ func buildPhoneProfileIDString(profile PhoneProfile) string {
 		name = *profile.Name
 	}
 
-	return buildProfileIDString(
+	result := buildProfileIDString(
 		profile.ID,
 		userID,
 		profile.Number,
 		name,
 		profile.Classification,
 		profile.PhoneType,
+		profile.Type,
 	)
+
+	spamScore := "0"
+	if profile.SpamScore != nil {
+		spamScore = strconv.FormatFloat(*profile.SpamScore, 'f', -1, 64)
+	}
+
+	return result + "|" + spamScore
+
 }
 
 // buildBankAccountProfileIDString creates a pipe-separated string for bank account profile
 func buildBankAccountProfileIDString(profile BankAccountProfile) string {
-	normalizedName := ""
-	if profile.NormalizedName != nil {
-		normalizedName = *profile.NormalizedName
-	}
-
 	return buildProfileIDString(
 		profile.ID,
 		profile.Name,
-		normalizedName,
 		profile.Number,
 		profile.BankCode,
 		profile.BankName,
+		profile.BankImageUrl,
 	)
 }
