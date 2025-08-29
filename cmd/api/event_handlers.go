@@ -102,6 +102,8 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			SpamScore:      wrapper.Payload.After.SpamScore,
 		}
 
+		app.createHotlineRedis(ctx, profile)
+
 		// Example: Create pipe-separated string for search indexing
 		// profileIDString := buildPhoneProfileIDString(profile)
 		// Result: "123|user456|+84901234567|John Doe|1|1"
@@ -143,6 +145,8 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 
 		newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.Phone)
 
+		newHotlineRedisKey := fmt.Sprintf("%s:%s", consts.NEW_HOTLINE_REDIS_KEY_PREFIX, wrapper.Payload.Before.Phone)
+
 		err := app.redisClient.Del(ctx, redisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
@@ -152,6 +156,12 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 		err = app.redisClient.Del(ctx, newRedisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", newRedisKey, err)
+			return err
+		}
+
+		err = app.redisClient.Del(ctx, newHotlineRedisKey).Err()
+		if err != nil {
+			app.logger.Errorf("failed to delete Redis key %s: %v", newHotlineRedisKey, err)
 			return err
 		}
 
@@ -253,6 +263,26 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
+	}
+
+	return nil
+}
+
+func (app *application) createHotlineRedis(ctx context.Context, profile PhoneProfile) error {
+	if profile.PhoneType != "3" {
+		app.logger.Warnf("phone type is not hotline", profile.PhoneType)
+		return nil
+	}
+	// Create pipe-separated string for search indexing
+	searchString := buildPhoneProfileIDString(profile)
+
+	newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_HOTLINE_REDIS_KEY_PREFIX, profile.Number)
+
+	// Store the search string as a regular string value
+	err := app.redisClient.Set(ctx, newRedisKey, searchString, 0).Err()
+	if err != nil {
+		app.logger.Errorf("failed to write search string to Redis: %v", err)
+		return err
 	}
 
 	return nil
