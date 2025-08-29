@@ -9,3 +9,4 @@ const FILE_PATH_PREFIX = "/v1/file?filePath="
 
 const NEW_PHONE_REDIS_KEY_PREFIX = "contact:phone"
 const NEW_BANK_ACCOUNT_REDIS_KEY_PREFIX = "contact:bank_account"
+const NEW_HOTLINE_REDIS_KEY_PREFIX = "contact:hotline"
