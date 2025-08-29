@@ -162,17 +162,12 @@ func buildPhoneProfileIDString(profile PhoneProfile) string {
 
 // buildBankAccountProfileIDString creates a pipe-separated string for bank account profile
 func buildBankAccountProfileIDString(profile BankAccountProfile) string {
-	normalizedName := ""
-	if profile.NormalizedName != nil {
-		normalizedName = *profile.NormalizedName
-	}
-
 	return buildProfileIDString(
 		profile.ID,
 		profile.Name,
-		normalizedName,
 		profile.Number,
 		profile.BankCode,
 		profile.BankName,
+		profile.BankImageUrl,
 	)
 }
