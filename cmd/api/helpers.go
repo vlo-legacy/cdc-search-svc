@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -140,14 +141,23 @@ func buildPhoneProfileIDString(profile PhoneProfile) string {
 		name = *profile.Name
 	}
 
-	return buildProfileIDString(
+	result := buildProfileIDString(
 		profile.ID,
 		userID,
 		profile.Number,
 		name,
 		profile.Classification,
 		profile.PhoneType,
+		profile.Type,
 	)
+
+	spamScore := "0"
+	if profile.SpamScore != nil {
+		spamScore = strconv.FormatFloat(*profile.SpamScore, 'f', -1, 64)
+	}
+
+	return result + "|" + spamScore
+
 }
 
 // buildBankAccountProfileIDString creates a pipe-separated string for bank account profile
