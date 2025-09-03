@@ -14,7 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/go-redis/redis/v8"
+	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"github.com/swaggo/swag/example/basic/docs"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
@@ -28,7 +28,7 @@ type application struct {
 	store       store.Storage
 	logger      *zap.SugaredLogger
 	wg          sync.WaitGroup
-	redisClient *redis.Client
+	redisClient *redis.ClusterClient
 	kafkaWriter *kafka.Writer
 }
 
@@ -172,7 +172,7 @@ func (app *application) startKafkaConsumers(ctx context.Context) {
 }
 
 func (app *application) consumeKafkaTopic(ctx context.Context, topic string, handler func(context.Context, kafka.Message) error) {
-	groupID := fmt.Sprintf("%s-%s", consts.SERVICE_NAME, topic)
+	groupID := fmt.Sprintf("%s-local-%s", consts.SERVICE_NAME, topic)
 
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers: app.config.kafkaCfg.brokers,

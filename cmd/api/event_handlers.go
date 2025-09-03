@@ -108,27 +108,27 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 		// profileIDString := buildPhoneProfileIDString(profile)
 		// Result: "123|user456|+84901234567|John Doe|1|1"
 
-		data, err := json.Marshal(profile)
-		if err != nil {
-			app.logger.Errorf("failed to marshal identity profile: %v", err)
-			return err
-		}
+		// data, err := json.Marshal(profile)
+		// if err != nil {
+		// 	app.logger.Errorf("failed to marshal identity profile: %v", err)
+		// 	return err
+		// }
 
 		// Create pipe-separated string for search indexing
 		searchString := buildPhoneProfileIDString(profile)
 
-		redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.ID)
+		// redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.ID)
 
 		newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.Phone)
 
-		err = app.redisClient.Do(ctx, "JSON.SET", redisKey, "$", string(data)).Err()
-		if err != nil {
-			app.logger.Errorf("failed to write to Redis: %v", err)
-			return err
-		}
+		// err = app.redisClient.Do(ctx, "JSON.SET", redisKey, "$", string(data)).Err()
+		// if err != nil {
+		// 	app.logger.Errorf("failed to write to Redis: %v", err)
+		// 	return err
+		// }
 
 		// Store the search string as a regular string value
-		err = app.redisClient.Set(ctx, newRedisKey, searchString, 0).Err()
+		err := app.redisClient.Set(ctx, newRedisKey, searchString, 0).Err()
 		if err != nil {
 			app.logger.Errorf("failed to write search string to Redis: %v", err)
 			return err
@@ -141,29 +141,29 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			return nil
 		}
 
-		redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.ID)
+		// redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.ID)
 
 		newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.Phone)
 
-		newHotlineRedisKey := fmt.Sprintf("%s:%s", consts.NEW_HOTLINE_REDIS_KEY_PREFIX, wrapper.Payload.Before.Phone)
+		// newHotlineRedisKey := fmt.Sprintf("%s:%s", consts.NEW_HOTLINE_REDIS_KEY_PREFIX, wrapper.Payload.Before.Phone)
 
-		err := app.redisClient.Del(ctx, redisKey).Err()
-		if err != nil {
-			app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
-			return err
-		}
+		// err := app.redisClient.Del(ctx, redisKey).Err()
+		// if err != nil {
+		// 	app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
+		// 	return err
+		// }
 
-		err = app.redisClient.Del(ctx, newRedisKey).Err()
+		err := app.redisClient.Del(ctx, newRedisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", newRedisKey, err)
 			return err
 		}
 
-		err = app.redisClient.Del(ctx, newHotlineRedisKey).Err()
-		if err != nil {
-			app.logger.Errorf("failed to delete Redis key %s: %v", newHotlineRedisKey, err)
-			return err
-		}
+		// err = app.redisClient.Del(ctx, newHotlineRedisKey).Err()
+		// if err != nil {
+		// 	app.logger.Errorf("failed to delete Redis key %s: %v", newHotlineRedisKey, err)
+		// 	return err
+		// }
 
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
