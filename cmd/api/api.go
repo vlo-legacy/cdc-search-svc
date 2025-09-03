@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/go-redis/redis/v8"
+	instana "github.com/instana/go-sensor"
 	"github.com/segmentio/kafka-go"
 	"github.com/swaggo/swag/example/basic/docs"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
@@ -71,6 +72,9 @@ func (app *application) mount() http.Handler {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+
+	r.Use(instanaChiMiddleware)
+
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{env.GetString("CORS_ALLOWED_ORIGIN", "*")},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
@@ -199,4 +203,14 @@ func (app *application) consumeKafkaTopic(ctx context.Context, topic string, han
 			// Optionally: DLQ or retry
 		}
 	}
+}
+
+func instanaChiMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Sử dụng Instana's built-in HTTP instrumentation
+		instana.TracingHandlerFunc(instana.NewSensor("cdc-search-svc"), r.URL.Path,
+			func(w http.ResponseWriter, r *http.Request) {
+				next.ServeHTTP(w, r)
+			})(w, r)
+	})
 }
