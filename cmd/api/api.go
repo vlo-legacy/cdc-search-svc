@@ -176,7 +176,7 @@ func (app *application) startKafkaConsumers(ctx context.Context) {
 }
 
 func (app *application) consumeKafkaTopic(ctx context.Context, topic string, handler func(context.Context, kafka.Message) error) {
-	groupID := fmt.Sprintf("%s-local-%s", consts.SERVICE_NAME, topic)
+	groupID := fmt.Sprintf("%s-%s", consts.SERVICE_NAME, topic)
 
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers: app.config.kafkaCfg.brokers,
