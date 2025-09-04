@@ -1,6 +1,7 @@
 export ENV=development
 export PORT=4000
 export REDIS_ADDR=localhost:6379,localhost:6380
+export REDIS_ADDRESSES=
 export REDIS_DB=0
 export REDIS_USERNAME=
 export REDIS_PASSWORD=
