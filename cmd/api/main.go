@@ -12,8 +12,8 @@ import (
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/env"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/store"
 
-	"github.com/go-redis/redis/v8"
 	instana "github.com/instana/go-sensor"
+	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"go.uber.org/zap"
 )
@@ -76,18 +76,15 @@ func startApp() {
 
 	store := store.NewStorage(db)
 
-	redisClient := redis.NewClient(&redis.Options{
-		Addr:     cfg.redisCfg.addr,
-		Username: cfg.redisCfg.username,
-		Password: cfg.redisCfg.password,
-		DB:       cfg.redisCfg.db,
+	redisClusterClient := redis.NewClusterClient(&redis.ClusterOptions{
+		Addrs: strings.Split(cfg.redisCfg.addr, ","),
 	})
 
-	defer redisClient.Close()
+	defer redisClusterClient.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	if err := redisClient.Ping(ctx).Err(); err != nil {
+	if err := redisClusterClient.Ping(ctx).Err(); err != nil {
 		logger.Fatalf("failed to connect to Redis: %v", err)
 	} else {
 		logger.Info("Redis cache connection established")
@@ -109,7 +106,7 @@ func startApp() {
 	app := &application{
 		config:      cfg,
 		store:       store,
-		redisClient: redisClient,
+		redisClient: redisClusterClient,
 		logger:      logger,
 		kafkaWriter: kafkaWriter,
 	}
