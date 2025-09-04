@@ -76,8 +76,13 @@ func startApp() {
 
 	store := store.NewStorage(db)
 
+	addresses := []string{cfg.redisCfg.addr}
+	if cfg.redisCfg.addresses != "" {
+		addresses = strings.Split(cfg.redisCfg.addresses, ",")
+	}
+
 	redisClusterClient := redis.NewClusterClient(&redis.ClusterOptions{
-		Addrs: strings.Split(cfg.redisCfg.addr, ","),
+		Addrs: addresses,
 	})
 
 	defer redisClusterClient.Close()
@@ -96,12 +101,16 @@ func startApp() {
 	}
 	defer kafkaWriter.Close()
 
-	instana.InitCollector(&instana.Options{
-		Service:           "cdc-search-svc",
-		EnableAutoProfile: true,
-		Tracer:            instana.TracerOptions{},
-	})
-	logger.Info("Instana collector initialized")
+	env := env.GetString("ENV", "development")
+
+	if env == "production" {
+		instana.InitCollector(&instana.Options{
+			Service:           "cdc-search-svc",
+			EnableAutoProfile: true,
+			Tracer:            instana.TracerOptions{},
+		})
+		logger.Info("Instana collector initialized")
+	}
 
 	app := &application{
 		config:      cfg,

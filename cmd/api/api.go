@@ -51,10 +51,11 @@ type dbConfig struct {
 }
 
 type redisConfig struct {
-	addr     string
-	username string
-	password string
-	db       int
+	addr      string
+	addresses string
+	username  string
+	password  string
+	db        int
 }
 
 type kafkaConfig struct {
