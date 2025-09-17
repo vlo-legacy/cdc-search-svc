@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -50,6 +51,12 @@ type BankAccountEventPayload struct {
 	Op     string           `json:"op"` // "c", "u", "d"
 }
 
+type BankEventPayload struct {
+	Before *BankData `json:"before"`
+	After  *BankData `json:"after"`
+	Op     string    `json:"op"` // "c", "u", "d"
+}
+
 type PhoneProfile struct {
 	ID             string   `json:"phone_id"`
 	UserID         *string  `json:"user_id"`
@@ -76,6 +83,77 @@ type BankAccountProfile struct {
 	Verified       *bool    `json:"verified"`
 	Classification int      `json:"classification"`
 	Type           int      `json:"type"`
+}
+
+type BankData struct {
+	ID          string  `json:"id"`
+	CreatedAt   int64   `json:"created_at"`
+	UpdatedAt   int64   `json:"updated_at"`
+	Code        string  `json:"code"`
+	ImageUrl    string  `json:"image_url"`
+	Name        string  `json:"name"`
+	Status      int     `json:"status"`
+	SwiftCode   string  `json:"swift_code"`
+	Description *string `json:"description"`
+}
+
+func (app *application) handleBankMessage(ctx context.Context, m kafka.Message) error {
+	var wrapper struct {
+		Payload BankEventPayload `json:"payload"`
+	}
+
+	if err := json.Unmarshal(m.Value, &wrapper); err != nil {
+		app.logger.Errorf("failed to parse Kafka message: %v", err)
+		return err
+	}
+
+	switch wrapper.Payload.Op {
+	case "c", "u":
+		if wrapper.Payload.After == nil {
+			app.logger.Warnf("op=%s but after is nil", wrapper.Payload.Op)
+			return nil
+		}
+
+		afterData := wrapper.Payload.After
+
+		bank := &store.Bank{
+			ID:          afterData.ID,
+			CreatedAt:   afterData.CreatedAt,
+			UpdatedAt:   afterData.UpdatedAt,
+			Code:        afterData.Code,
+			ImageUrl:    afterData.ImageUrl,
+			Name:        afterData.Name,
+			Status:      afterData.Status,
+			SwiftCode:   afterData.SwiftCode,
+			Description: afterData.Description,
+		}
+
+		existingBank, err := app.store.Banks.GetByID(ctx, afterData.ID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			app.logger.Errorf("failed to get bank: %v", err)
+			return err
+		}
+
+		if existingBank == nil {
+			app.store.Banks.Create(ctx, bank)
+		} else {
+			app.store.Banks.Update(ctx, bank)
+		}
+
+	case "d":
+		// Delete: only `before` is present
+		if wrapper.Payload.Before == nil {
+			app.logger.Warn("op=d but before is nil")
+			return nil
+		}
+
+		app.store.Banks.Delete(ctx, wrapper.Payload.Before.ID)
+
+	default:
+		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
+	}
+
+	return nil
 }
 
 func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Message) error {
@@ -251,7 +329,6 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 
 func (app *application) createHotlineRedis(ctx context.Context, profile PhoneProfile) error {
 	if profile.PhoneType != "3" {
-		app.logger.Warnf("phone type is not hotline", profile.PhoneType)
 		return nil
 	}
 	// Create pipe-separated string for search indexing
