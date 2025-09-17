@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
+	"time"
 
 	"github.com/segmentio/kafka-go"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
@@ -135,10 +137,19 @@ func (app *application) handleBankMessage(ctx context.Context, m kafka.Message) 
 		}
 
 		if existingBank == nil {
-			app.store.Banks.Create(ctx, bank)
+			err := app.store.Banks.Create(ctx, bank)
+			if err != nil {
+				atomic.AddInt64(&app.bankErrorCount, 1)
+				return err
+			}
 		} else {
-			app.store.Banks.Update(ctx, bank)
+			err := app.store.Banks.Update(ctx, bank)
+			if err != nil {
+				atomic.AddInt64(&app.bankErrorCount, 1)
+				return err
+			}
 		}
+		atomic.AddInt64(&app.bankSuccessCount, 1)
 
 	case "d":
 		// Delete: only `before` is present
@@ -147,7 +158,12 @@ func (app *application) handleBankMessage(ctx context.Context, m kafka.Message) 
 			return nil
 		}
 
-		app.store.Banks.Delete(ctx, wrapper.Payload.Before.ID)
+		err := app.store.Banks.Delete(ctx, wrapper.Payload.Before.ID)
+		if err != nil {
+			atomic.AddInt64(&app.bankErrorCount, 1)
+			return err
+		}
+		atomic.AddInt64(&app.bankSuccessCount, 1)
 
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
@@ -181,14 +197,14 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 
 		var avatar *string
 
-		if wrapper.Payload.After.Type != 3 {
+		if wrapper.Payload.After.Type != 3 && wrapper.Payload.After.UserID != nil {
 			user, err := app.store.Users.GetByID(ctx, *wrapper.Payload.After.UserID)
 			if err != nil {
 				app.logger.Errorf("failed to get user: %v", err)
 			}
 
-			if user != nil && user.Avatar != "" {
-				avatar = &user.Avatar
+			if user != nil && user.Avatar != nil && *user.Avatar != "" {
+				avatar = user.Avatar
 			}
 		}
 
@@ -215,11 +231,13 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.Phone)
 
 			// Store the search string as a regular string value
-			err := app.redisClient.Set(ctx, newRedisKey, searchString, 0).Err()
+			err := app.redisClient.Set(ctx, newRedisKey, searchString, time.Duration(app.config.redisCfg.searchTtl)*time.Minute).Err()
 			if err != nil {
 				app.logger.Errorf("failed to write search string to Redis: %v", err)
+				atomic.AddInt64(&app.phoneNumberErrorCount, 1)
 				return err
 			}
+			atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 		}
 
 	case "d":
@@ -234,9 +252,10 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 		err := app.redisClient.Del(ctx, newRedisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", newRedisKey, err)
+			atomic.AddInt64(&app.phoneNumberErrorCount, 1)
 			return err
 		}
-
+		atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
 	}
@@ -299,11 +318,13 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 
 		// Store the search string as a regular string value
 		searchRedisKey := fmt.Sprintf("%s:%s", consts.NEW_BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.After.AccountNumber)
-		err = app.redisClient.Set(ctx, searchRedisKey, searchString, 0).Err()
+		err = app.redisClient.Set(ctx, searchRedisKey, searchString, time.Duration(app.config.redisCfg.searchTtl)*time.Minute).Err()
 		if err != nil {
 			app.logger.Errorf("failed to write search string to Redis: %v", err)
+			atomic.AddInt64(&app.bankAccountErrorCount, 1)
 			return err
 		}
+		atomic.AddInt64(&app.bankAccountSuccessCount, 1)
 
 	case "d":
 		// Delete: only `before` is present
@@ -317,8 +338,10 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 		err := app.redisClient.Del(ctx, searchRedisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete search Redis key %s: %v", searchRedisKey, err)
+			atomic.AddInt64(&app.bankAccountErrorCount, 1)
 			return err
 		}
+		atomic.AddInt64(&app.bankAccountSuccessCount, 1)
 
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
@@ -337,11 +360,13 @@ func (app *application) createHotlineRedis(ctx context.Context, profile PhonePro
 	newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_HOTLINE_REDIS_KEY_PREFIX, profile.Number)
 
 	// Store the search string as a regular string value
-	err := app.redisClient.Set(ctx, newRedisKey, searchString, 0).Err()
+	err := app.redisClient.Set(ctx, newRedisKey, searchString, time.Duration(app.config.redisCfg.searchTtl)*time.Minute).Err()
 	if err != nil {
 		app.logger.Errorf("failed to write search string to Redis: %v", err)
+		atomic.AddInt64(&app.phoneNumberErrorCount, 1)
 		return err
 	}
+	atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 
 	return nil
 }

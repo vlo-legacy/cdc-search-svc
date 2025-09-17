@@ -6,10 +6,10 @@ import (
 )
 
 type User struct {
-	ID       string `json:"id"`
-	Avatar   string `json:"avatar"`
-	FullName string `json:"full_name"`
-	Phone    string `json:"phone"`
+	ID       string  `json:"id"`
+	Avatar   *string `json:"avatar"`
+	FullName string  `json:"full_name"`
+	Phone    string  `json:"phone"`
 }
 
 type UserStore struct {

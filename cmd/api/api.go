@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,6 +32,14 @@ type application struct {
 	wg          sync.WaitGroup
 	redisClient *redis.ClusterClient
 	kafkaWriter *kafka.Writer
+
+	// Metrics counters
+	phoneNumberSuccessCount int64
+	bankAccountSuccessCount int64
+	bankSuccessCount        int64
+	phoneNumberErrorCount   int64
+	bankAccountErrorCount   int64
+	bankErrorCount          int64
 }
 
 type config struct {
@@ -56,6 +65,7 @@ type redisConfig struct {
 	username  string
 	password  string
 	db        int
+	searchTtl int
 }
 
 type kafkaConfig struct {
@@ -175,6 +185,11 @@ func (app *application) startKafkaConsumers(ctx context.Context) {
 			app.consumeKafkaTopic(ctx, topic, handler)
 		})
 	}
+
+	// Start periodic logging every 10 seconds
+	app.background(func() {
+		app.periodicLogger(ctx)
+	})
 }
 
 func (app *application) consumeKafkaTopic(ctx context.Context, topic string, handler func(context.Context, kafka.Message) error) {
@@ -203,6 +218,84 @@ func (app *application) consumeKafkaTopic(ctx context.Context, topic string, han
 		if err := handler(ctx, m); err != nil {
 			app.logger.Errorw("handler failed", "topic", topic, "err", err)
 			// Optionally: DLQ or retry
+		}
+	}
+}
+
+func (app *application) periodicLogger(ctx context.Context) {
+	var lastPhoneSuccess, lastBankAccountSuccess, lastBankSuccess int64
+	var lastPhoneErrors, lastBankAccountErrors, lastBankErrors int64
+
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			app.logger.Info("Periodic logger stopped")
+			return
+		case <-ticker.C:
+			// Get current counts
+			phoneSuccess := atomic.LoadInt64(&app.phoneNumberSuccessCount)
+			bankAccountSuccess := atomic.LoadInt64(&app.bankAccountSuccessCount)
+			bankSuccess := atomic.LoadInt64(&app.bankSuccessCount)
+			phoneErrors := atomic.LoadInt64(&app.phoneNumberErrorCount)
+			bankAccountErrors := atomic.LoadInt64(&app.bankAccountErrorCount)
+			bankErrors := atomic.LoadInt64(&app.bankErrorCount)
+
+			// Calculate deltas (activity in this period)
+			phoneSuccessDelta := phoneSuccess - lastPhoneSuccess
+			bankAccountSuccessDelta := bankAccountSuccess - lastBankAccountSuccess
+			bankSuccessDelta := bankSuccess - lastBankSuccess
+			phoneErrorsDelta := phoneErrors - lastPhoneErrors
+			bankAccountErrorsDelta := bankAccountErrors - lastBankAccountErrors
+			bankErrorsDelta := bankErrors - lastBankErrors
+
+			totalSuccessDelta := phoneSuccessDelta + bankAccountSuccessDelta + bankSuccessDelta
+			totalErrorsDelta := phoneErrorsDelta + bankAccountErrorsDelta + bankErrorsDelta
+			totalActivity := totalSuccessDelta + totalErrorsDelta
+
+			// Update last counts for next calculation
+			lastPhoneSuccess = phoneSuccess
+			lastBankAccountSuccess = bankAccountSuccess
+			lastBankSuccess = bankSuccess
+			lastPhoneErrors = phoneErrors
+			lastBankAccountErrors = bankAccountErrors
+			lastBankErrors = bankErrors
+
+			// Dynamic ticker adjustment based on activity
+			var nextInterval time.Duration
+			if totalActivity > 5000 {
+				// High activity: log every 10 seconds
+				nextInterval = 10 * time.Second
+			} else if totalActivity > 1000 {
+				// Medium activity: log every 30 seconds
+				nextInterval = 30 * time.Second
+			} else if totalActivity > 100 {
+				// Low activity: log every 60 seconds
+				nextInterval = 60 * time.Second
+			} else {
+				// Very low activity: log every 120 seconds
+				nextInterval = 120 * time.Second
+			}
+
+			app.logger.Infow("Periodic metrics - dynamic stats",
+				"interval_seconds", int(nextInterval.Seconds()),
+				"phone_success", phoneSuccess,
+				"bank_account_success", bankAccountSuccess,
+				"bank_success", bankSuccess,
+				"total_success", phoneSuccess+bankAccountSuccess+bankSuccess,
+				"phone_errors", phoneErrors,
+				"bank_account_errors", bankAccountErrors,
+				"bank_errors", bankErrors,
+				"total_errors", phoneErrors+bankAccountErrors+bankErrors,
+				"activity_this_period", totalActivity,
+				"success_delta", totalSuccessDelta,
+				"errors_delta", totalErrorsDelta,
+			)
+
+			// Reset ticker with new interval
+			ticker.Reset(nextInterval)
 		}
 	}
 }

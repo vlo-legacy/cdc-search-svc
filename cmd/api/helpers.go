@@ -166,9 +166,11 @@ func buildPhoneProfileIDString(profile PhoneProfile) string {
 
 	if avatar != "" {
 		result = result + "|" + spamScore + "|" + avatar
+	} else {
+		result = result + "|" + spamScore
 	}
 
-	return result + "|" + spamScore
+	return result
 
 }
 
