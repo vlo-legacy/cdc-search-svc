@@ -10,10 +10,10 @@ type Bank struct {
 	CreatedAt   int64   `json:"created_at"`
 	UpdatedAt   int64   `json:"updated_at"`
 	Code        string  `json:"code"`
-	ImageUrl    string  `json:"image_url"`
+	ImageUrl    *string `json:"image_url"`
 	Name        string  `json:"name"`
 	Status      int     `json:"status"`
-	SwiftCode   string  `json:"swift_code"`
+	SwiftCode   *string `json:"swift_code"`
 	Description *string `json:"description"`
 }
 

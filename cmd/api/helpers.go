@@ -81,14 +81,14 @@ func normalizePhoneNumber(raw string) (string, error) {
 	return phonenumbers.Format(num, phonenumbers.E164), nil
 }
 
-func concatPathImage(path string) string {
-	if path == "" {
+func concatPathImage(path *string) string {
+	if path == nil {
 		return ""
 	}
 
 	originUrl := env.GetString("ORIGIN_URL", "https://api6-vlo.osdev.cloud")
 
-	return fmt.Sprintf("%s%s%s", originUrl, consts.FILE_PATH_PREFIX, path)
+	return fmt.Sprintf("%s%s%s", originUrl, consts.FILE_PATH_PREFIX, *path)
 }
 
 func normalizeVietnameseName(name string) string {
