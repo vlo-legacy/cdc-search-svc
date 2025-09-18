@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"sync/atomic"
@@ -99,78 +98,78 @@ type BankData struct {
 	Description *string `json:"description"`
 }
 
-func (app *application) handleBankMessage(ctx context.Context, m kafka.Message) error {
-	var wrapper struct {
-		Payload BankEventPayload `json:"payload"`
-	}
+// func (app *application) handleBankMessage(ctx context.Context, m kafka.Message) error {
+// 	var wrapper struct {
+// 		Payload BankEventPayload `json:"payload"`
+// 	}
 
-	if err := json.Unmarshal(m.Value, &wrapper); err != nil {
-		app.logger.Errorf("failed to parse Kafka message: %v", err)
-		return err
-	}
+// 	if err := json.Unmarshal(m.Value, &wrapper); err != nil {
+// 		app.logger.Errorf("failed to parse Kafka message: %v", err)
+// 		return err
+// 	}
 
-	switch wrapper.Payload.Op {
-	case "c", "u":
-		if wrapper.Payload.After == nil {
-			app.logger.Warnf("op=%s but after is nil", wrapper.Payload.Op)
-			return nil
-		}
+// 	switch wrapper.Payload.Op {
+// 	case "c", "u":
+// 		if wrapper.Payload.After == nil {
+// 			app.logger.Warnf("op=%s but after is nil", wrapper.Payload.Op)
+// 			return nil
+// 		}
 
-		afterData := wrapper.Payload.After
+// 		afterData := wrapper.Payload.After
 
-		bank := &store.Bank{
-			ID:          afterData.ID,
-			CreatedAt:   afterData.CreatedAt,
-			UpdatedAt:   afterData.UpdatedAt,
-			Code:        afterData.Code,
-			ImageUrl:    afterData.ImageUrl,
-			Name:        afterData.Name,
-			Status:      afterData.Status,
-			SwiftCode:   afterData.SwiftCode,
-			Description: afterData.Description,
-		}
+// 		bank := &store.Bank{
+// 			ID:          afterData.ID,
+// 			CreatedAt:   afterData.CreatedAt,
+// 			UpdatedAt:   afterData.UpdatedAt,
+// 			Code:        afterData.Code,
+// 			ImageUrl:    afterData.ImageUrl,
+// 			Name:        afterData.Name,
+// 			Status:      afterData.Status,
+// 			SwiftCode:   afterData.SwiftCode,
+// 			Description: afterData.Description,
+// 		}
 
-		existingBank, err := app.store.Banks.GetByID(ctx, afterData.ID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			app.logger.Errorf("failed to get bank: %v", err)
-			return err
-		}
+// 		existingBank, err := app.store.Banks.GetByID(ctx, afterData.ID)
+// 		if err != nil && !errors.Is(err, store.ErrNotFound) {
+// 			app.logger.Errorf("failed to get bank: %v", err)
+// 			return err
+// 		}
 
-		if existingBank == nil {
-			err := app.store.Banks.Create(ctx, bank)
-			if err != nil {
-				atomic.AddInt64(&app.bankErrorCount, 1)
-				return err
-			}
-		} else {
-			err := app.store.Banks.Update(ctx, bank)
-			if err != nil {
-				atomic.AddInt64(&app.bankErrorCount, 1)
-				return err
-			}
-		}
-		atomic.AddInt64(&app.bankSuccessCount, 1)
+// 		if existingBank == nil {
+// 			err := app.store.Banks.Create(ctx, bank)
+// 			if err != nil {
+// 				atomic.AddInt64(&app.bankErrorCount, 1)
+// 				return err
+// 			}
+// 		} else {
+// 			err := app.store.Banks.Update(ctx, bank)
+// 			if err != nil {
+// 				atomic.AddInt64(&app.bankErrorCount, 1)
+// 				return err
+// 			}
+// 		}
+// 		atomic.AddInt64(&app.bankSuccessCount, 1)
 
-	case "d":
-		// Delete: only `before` is present
-		if wrapper.Payload.Before == nil {
-			app.logger.Warn("op=d but before is nil")
-			return nil
-		}
+// 	case "d":
+// 		// Delete: only `before` is present
+// 		if wrapper.Payload.Before == nil {
+// 			app.logger.Warn("op=d but before is nil")
+// 			return nil
+// 		}
 
-		err := app.store.Banks.Delete(ctx, wrapper.Payload.Before.ID)
-		if err != nil {
-			atomic.AddInt64(&app.bankErrorCount, 1)
-			return err
-		}
-		atomic.AddInt64(&app.bankSuccessCount, 1)
+// 		err := app.store.Banks.Delete(ctx, wrapper.Payload.Before.ID)
+// 		if err != nil {
+// 			atomic.AddInt64(&app.bankErrorCount, 1)
+// 			return err
+// 		}
+// 		atomic.AddInt64(&app.bankSuccessCount, 1)
 
-	default:
-		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
-	}
+// 	default:
+// 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
+// 	}
 
-	return nil
-}
+// 	return nil
+// }
 
 func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Message) error {
 	var wrapper struct {
@@ -293,9 +292,14 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 			bank = &store.Bank{
 				ID:       wrapper.Payload.After.BankID,
 				Code:     "",
-				ImageUrl: "",
+				ImageUrl: nil,
 				Name:     "",
 			}
+		}
+
+		var bankImageUrl *string
+		if bank.ImageUrl != nil {
+			bankImageUrl = bank.ImageUrl
 		}
 
 		profile := BankAccountProfile{
@@ -307,7 +311,7 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 			SpamScore:      wrapper.Payload.After.SpamScore,
 			BankCode:       bank.Code,
 			BankName:       bank.Name,
-			BankImageUrl:   concatPathImage(bank.ImageUrl),
+			BankImageUrl:   concatPathImage(bankImageUrl),
 			Verified:       wrapper.Payload.After.Verified,
 			Classification: wrapper.Payload.After.Classification,
 			Type:           wrapper.Payload.After.Type,
