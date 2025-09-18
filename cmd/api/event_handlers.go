@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
+	"time"
 
 	"github.com/segmentio/kafka-go"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
@@ -33,12 +35,16 @@ type PhoneNumberEventPayload struct {
 }
 
 type BankAccountData struct {
-	ID            string  `json:"id"`
-	AccountName   *string `json:"account_name"`
-	AccountNumber string  `json:"account_number"`
-	Status        string  `json:"status"`
-	BankID        string  `json:"bank_id"`
-	CountryID     string  `json:"country_id"`
+	ID             string   `json:"id"`
+	AccountName    *string  `json:"account_name"`
+	AccountNumber  string   `json:"account_number"`
+	Status         int      `json:"status"`
+	BankID         string   `json:"bank_id"`
+	CountryCode    *string  `json:"country_code"`
+	SpamScore      *float64 `json:"spam_score"`
+	Verified       *bool    `json:"verified"`
+	Classification int      `json:"classification"`
+	Type           int      `json:"type"`
 }
 
 type BankAccountEventPayload struct {
@@ -63,16 +69,22 @@ type PhoneProfile struct {
 	PhoneType      string   `json:"phone_type"`
 	Type           string   `json:"type"`
 	SpamScore      *float64 `json:"spam_score"`
+	Avatar         *string  `json:"avatar"`
 }
 
 type BankAccountProfile struct {
-	ID             string  `json:"bank_account_id"`
-	Name           string  `json:"name"`
-	NormalizedName *string `json:"normalized_name"`
-	Number         string  `json:"number"`
-	BankCode       string  `json:"bank_code"`
-	BankName       string  `json:"bank_name"`
-	BankImageUrl   string  `json:"bank_image_url"`
+	ID             string   `json:"bank_account_id"`
+	Name           string   `json:"name"`
+	NormalizedName *string  `json:"normalized_name"`
+	Number         string   `json:"number"`
+	BankCode       string   `json:"bank_code"`
+	BankName       string   `json:"bank_name"`
+	BankImageUrl   string   `json:"bank_image_url"`
+	CountryCode    *string  `json:"country_code"`
+	SpamScore      *float64 `json:"spam_score"`
+	Verified       *bool    `json:"verified"`
+	Classification int      `json:"classification"`
+	Type           int      `json:"type"`
 }
 
 type BankData struct {
@@ -125,10 +137,19 @@ func (app *application) handleBankMessage(ctx context.Context, m kafka.Message) 
 		}
 
 		if existingBank == nil {
-			app.store.Banks.Create(ctx, bank)
+			err := app.store.Banks.Create(ctx, bank)
+			if err != nil {
+				atomic.AddInt64(&app.bankErrorCount, 1)
+				return err
+			}
 		} else {
-			app.store.Banks.Update(ctx, bank)
+			err := app.store.Banks.Update(ctx, bank)
+			if err != nil {
+				atomic.AddInt64(&app.bankErrorCount, 1)
+				return err
+			}
 		}
+		atomic.AddInt64(&app.bankSuccessCount, 1)
 
 	case "d":
 		// Delete: only `before` is present
@@ -137,7 +158,12 @@ func (app *application) handleBankMessage(ctx context.Context, m kafka.Message) 
 			return nil
 		}
 
-		app.store.Banks.Delete(ctx, wrapper.Payload.Before.ID)
+		err := app.store.Banks.Delete(ctx, wrapper.Payload.Before.ID)
+		if err != nil {
+			atomic.AddInt64(&app.bankErrorCount, 1)
+			return err
+		}
+		atomic.AddInt64(&app.bankSuccessCount, 1)
 
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
@@ -169,6 +195,19 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			normalizedName = &n
 		}
 
+		var avatar *string
+
+		if wrapper.Payload.After.Type != 3 && wrapper.Payload.After.UserID != nil {
+			user, err := app.store.Users.GetByID(ctx, *wrapper.Payload.After.UserID)
+			if err != nil {
+				app.logger.Errorf("failed to get user: %v", err)
+			}
+
+			if user != nil && user.Avatar != nil && *user.Avatar != "" {
+				avatar = user.Avatar
+			}
+		}
+
 		profile := PhoneProfile{
 			ID:             wrapper.Payload.After.ID,
 			UserID:         wrapper.Payload.After.UserID,
@@ -179,38 +218,26 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			PhoneType:      strconv.Itoa(wrapper.Payload.After.Type),
 			Type:           "1", // fixed for phone profile
 			SpamScore:      wrapper.Payload.After.SpamScore,
+			Avatar:         avatar,
 		}
 
-		app.createHotlineRedis(ctx, profile)
+		if wrapper.Payload.After.Type == 3 {
+			app.createHotlineRedis(ctx, profile)
+		} else {
 
-		// Example: Create pipe-separated string for search indexing
-		// profileIDString := buildPhoneProfileIDString(profile)
-		// Result: "123|user456|+84901234567|John Doe|1|1"
+			// Create pipe-separated string for search indexing
+			searchString := buildPhoneProfileIDString(profile)
 
-		// data, err := json.Marshal(profile)
-		// if err != nil {
-		// 	app.logger.Errorf("failed to marshal identity profile: %v", err)
-		// 	return err
-		// }
+			newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.Phone)
 
-		// Create pipe-separated string for search indexing
-		searchString := buildPhoneProfileIDString(profile)
-
-		// redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.ID)
-
-		newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.After.Phone)
-
-		// err = app.redisClient.Do(ctx, "JSON.SET", redisKey, "$", string(data)).Err()
-		// if err != nil {
-		// 	app.logger.Errorf("failed to write to Redis: %v", err)
-		// 	return err
-		// }
-
-		// Store the search string as a regular string value
-		err := app.redisClient.Set(ctx, newRedisKey, searchString, 0).Err()
-		if err != nil {
-			app.logger.Errorf("failed to write search string to Redis: %v", err)
-			return err
+			// Store the search string as a regular string value
+			err := app.redisClient.Set(ctx, newRedisKey, searchString, time.Duration(app.config.redisCfg.searchTtl)*time.Minute).Err()
+			if err != nil {
+				app.logger.Errorf("failed to write search string to Redis: %v", err)
+				atomic.AddInt64(&app.phoneNumberErrorCount, 1)
+				return err
+			}
+			atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 		}
 
 	case "d":
@@ -220,30 +247,15 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 			return nil
 		}
 
-		// redisKey := fmt.Sprintf("%s:%s", consts.PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.ID)
-
 		newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_PHONE_REDIS_KEY_PREFIX, wrapper.Payload.Before.Phone)
-
-		// newHotlineRedisKey := fmt.Sprintf("%s:%s", consts.NEW_HOTLINE_REDIS_KEY_PREFIX, wrapper.Payload.Before.Phone)
-
-		// err := app.redisClient.Del(ctx, redisKey).Err()
-		// if err != nil {
-		// 	app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
-		// 	return err
-		// }
 
 		err := app.redisClient.Del(ctx, newRedisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", newRedisKey, err)
+			atomic.AddInt64(&app.phoneNumberErrorCount, 1)
 			return err
 		}
-
-		// err = app.redisClient.Del(ctx, newHotlineRedisKey).Err()
-		// if err != nil {
-		// 	app.logger.Errorf("failed to delete Redis key %s: %v", newHotlineRedisKey, err)
-		// 	return err
-		// }
-
+		atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
 	}
@@ -274,10 +286,16 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 			return nil
 		}
 
+		// TODO Call API to get bank
 		bank, err := app.store.Banks.GetByID(ctx, wrapper.Payload.After.BankID)
 		if err != nil {
 			app.logger.Errorf("failed to get bank: %v", err)
-			return err
+			bank = &store.Bank{
+				ID:       wrapper.Payload.After.BankID,
+				Code:     "",
+				ImageUrl: "",
+				Name:     "",
+			}
 		}
 
 		profile := BankAccountProfile{
@@ -285,38 +303,28 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 			Name:           *wrapper.Payload.After.AccountName,
 			NormalizedName: normalizedName,
 			Number:         wrapper.Payload.After.AccountNumber,
+			CountryCode:    wrapper.Payload.After.CountryCode,
+			SpamScore:      wrapper.Payload.After.SpamScore,
 			BankCode:       bank.Code,
 			BankName:       bank.Name,
 			BankImageUrl:   concatPathImage(bank.ImageUrl),
-		}
-
-		// Example: Create pipe-separated string for search indexing
-		// profileIDString := buildBankAccountProfileIDString(profile)
-		// Result: "acc123|John Doe|john doe|123456789|VCB|Vietcombank"
-
-		data, err := json.Marshal(profile)
-		if err != nil {
-			app.logger.Errorf("failed to marshal identity profile: %v", err)
-			return err
+			Verified:       wrapper.Payload.After.Verified,
+			Classification: wrapper.Payload.After.Classification,
+			Type:           wrapper.Payload.After.Type,
 		}
 
 		// Create pipe-separated string for search indexing
 		searchString := buildBankAccountProfileIDString(profile)
 
-		redisKey := fmt.Sprintf("%s:%s", consts.BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.After.ID)
-		err = app.redisClient.Do(ctx, "JSON.SET", redisKey, "$", string(data)).Err()
-		if err != nil {
-			app.logger.Errorf("failed to write to Redis: %v", err)
-			return err
-		}
-
 		// Store the search string as a regular string value
 		searchRedisKey := fmt.Sprintf("%s:%s", consts.NEW_BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.After.AccountNumber)
-		err = app.redisClient.Set(ctx, searchRedisKey, searchString, 0).Err()
+		err = app.redisClient.Set(ctx, searchRedisKey, searchString, time.Duration(app.config.redisCfg.searchTtl)*time.Minute).Err()
 		if err != nil {
 			app.logger.Errorf("failed to write search string to Redis: %v", err)
+			atomic.AddInt64(&app.bankAccountErrorCount, 1)
 			return err
 		}
+		atomic.AddInt64(&app.bankAccountSuccessCount, 1)
 
 	case "d":
 		// Delete: only `before` is present
@@ -325,20 +333,15 @@ func (app *application) handleBankAccountMessage(ctx context.Context, m kafka.Me
 			return nil
 		}
 
-		redisKey := fmt.Sprintf("%s:%s", consts.BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.Before.ID)
-		err := app.redisClient.Del(ctx, redisKey).Err()
-		if err != nil {
-			app.logger.Errorf("failed to delete Redis key %s: %v", redisKey, err)
-			return err
-		}
-
 		// Delete the search string as well
 		searchRedisKey := fmt.Sprintf("%s:%s", consts.NEW_BANK_ACCOUNT_REDIS_KEY_PREFIX, wrapper.Payload.Before.AccountNumber)
-		err = app.redisClient.Del(ctx, searchRedisKey).Err()
+		err := app.redisClient.Del(ctx, searchRedisKey).Err()
 		if err != nil {
 			app.logger.Errorf("failed to delete search Redis key %s: %v", searchRedisKey, err)
+			atomic.AddInt64(&app.bankAccountErrorCount, 1)
 			return err
 		}
+		atomic.AddInt64(&app.bankAccountSuccessCount, 1)
 
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
@@ -357,11 +360,13 @@ func (app *application) createHotlineRedis(ctx context.Context, profile PhonePro
 	newRedisKey := fmt.Sprintf("%s:%s", consts.NEW_HOTLINE_REDIS_KEY_PREFIX, profile.Number)
 
 	// Store the search string as a regular string value
-	err := app.redisClient.Set(ctx, newRedisKey, searchString, 0).Err()
+	err := app.redisClient.Set(ctx, newRedisKey, searchString, time.Duration(app.config.redisCfg.searchTtl)*time.Minute).Err()
 	if err != nil {
 		app.logger.Errorf("failed to write search string to Redis: %v", err)
+		atomic.AddInt64(&app.phoneNumberErrorCount, 1)
 		return err
 	}
+	atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 
 	return nil
 }

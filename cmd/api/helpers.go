@@ -144,6 +144,11 @@ func buildPhoneProfileIDString(profile PhoneProfile) string {
 		name = *profile.Name
 	}
 
+	avatar := ""
+	if profile.Avatar != nil && *profile.Avatar != "" {
+		avatar = *profile.Avatar
+	}
+
 	result := buildProfileIDString(
 		profile.ID,
 		userID,
@@ -159,12 +164,30 @@ func buildPhoneProfileIDString(profile PhoneProfile) string {
 		spamScore = strconv.FormatFloat(*profile.SpamScore, 'f', -1, 64)
 	}
 
-	return result + "|" + spamScore
+	if avatar != "" {
+		result = result + "|" + spamScore + "|" + avatar
+	} else {
+		result = result + "|" + spamScore
+	}
+
+	return result
 
 }
 
 // buildBankAccountProfileIDString creates a pipe-separated string for bank account profile
 func buildBankAccountProfileIDString(profile BankAccountProfile) string {
+	spamScore := "0"
+	if profile.SpamScore != nil {
+		spamScore = strconv.FormatFloat(*profile.SpamScore, 'f', -1, 64)
+	}
+
+	verified := "0"
+	if profile.Verified != nil && *profile.Verified {
+		verified = "1"
+	} else {
+		verified = "0"
+	}
+
 	return buildProfileIDString(
 		profile.ID,
 		profile.Name,
@@ -172,5 +195,9 @@ func buildBankAccountProfileIDString(profile BankAccountProfile) string {
 		profile.BankCode,
 		profile.BankName,
 		profile.BankImageUrl,
-	)
+		*profile.CountryCode,
+		verified,
+		strconv.Itoa(profile.Classification),
+		strconv.Itoa(profile.Type),
+	) + "|" + spamScore
 }
