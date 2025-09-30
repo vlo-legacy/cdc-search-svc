@@ -419,6 +419,10 @@ func (app *application) checkPhoneNumberChange(payload PhoneNumberEventPayload) 
 			count++
 		}
 
+		if payload.Before.Name != payload.After.Name {
+			count++
+		}
+
 		if int(*payload.Before.SpamScore) != int(*payload.After.SpamScore) {
 			count++
 		}
