@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/segmentio/kafka-go"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/consts"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/store"
@@ -25,6 +26,7 @@ type PhoneNumberData struct {
 	Priority       *bool    `json:"priority"`
 	Verified       *bool    `json:"verified"`
 	SpamScore      *float64 `json:"spam_score"`
+	Source         int      `json:"source"`
 }
 
 type PhoneNumberEventPayload struct {
@@ -236,6 +238,15 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 				atomic.AddInt64(&app.phoneNumberErrorCount, 1)
 				return err
 			}
+
+			phoneNumberChange, changeCount := app.checkPhoneNumberChange(wrapper.Payload)
+
+			if phoneNumberChange != nil && changeCount > 0 {
+				phoneNumberData := phoneNumberChange.(*PhoneNumberData)
+				phoneNumberHistory := app.convertToPhoneNumberHistory(phoneNumberData, changeCount)
+				app.savePhoneNumberChange(ctx, phoneNumberHistory)
+			}
+
 			atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 		}
 
@@ -252,8 +263,17 @@ func (app *application) handlePhoneNumberMessage(ctx context.Context, m kafka.Me
 		if err != nil {
 			app.logger.Errorf("failed to delete Redis key %s: %v", newRedisKey, err)
 			atomic.AddInt64(&app.phoneNumberErrorCount, 1)
-			return err
+			// return err
 		}
+
+		phoneNumberChange, changeCount := app.checkPhoneNumberChange(wrapper.Payload)
+
+		if phoneNumberChange != nil && changeCount < 0 {
+			phoneNumberData := phoneNumberChange.(*PhoneNumberData)
+			phoneNumberHistory := app.convertToPhoneNumberHistory(phoneNumberData, changeCount)
+			app.savePhoneNumberChange(ctx, phoneNumberHistory)
+		}
+
 		atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 	default:
 		app.logger.Warnf("Unknown operation type: %s", wrapper.Payload.Op)
@@ -373,4 +393,78 @@ func (app *application) createHotlineRedis(ctx context.Context, profile PhonePro
 	atomic.AddInt64(&app.phoneNumberSuccessCount, 1)
 
 	return nil
+}
+
+func (app *application) checkPhoneNumberChange(payload PhoneNumberEventPayload) (any, int) {
+
+	if payload.Op == "d" {
+		return payload.Before, -1
+	}
+
+	if payload.Before == nil {
+		return payload.After, 99
+	}
+
+	if payload.Before != nil && payload.After != nil {
+		count := 0
+		if payload.Before.Classification != payload.After.Classification {
+			count++
+		}
+
+		if payload.Before.Type != payload.After.Type {
+			count++
+		}
+
+		if payload.Before.Phone != payload.After.Phone {
+			count++
+		}
+
+		if int(*payload.Before.SpamScore) != int(*payload.After.SpamScore) {
+			count++
+		}
+
+		if count > 0 {
+			return payload.After, count
+		}
+	}
+
+	return nil, 0
+}
+
+func (app *application) convertToPhoneNumberHistory(data *PhoneNumberData, changeCount int) *store.PhoneNumberHistory {
+	name := ""
+	if data.Name != nil {
+		name = *data.Name
+	}
+
+	var spamScore float64
+	if data.SpamScore != nil {
+		spamScore = *data.SpamScore
+	} else {
+		spamScore = 0.0
+	}
+
+	var userID *uuid.UUID
+	if data.UserID != nil && *data.UserID != "" {
+		if parsedUUID, err := uuid.Parse(*data.UserID); err == nil {
+			userID = &parsedUUID
+		}
+	}
+
+	return &store.PhoneNumberHistory{
+		ID:             uuid.New(),
+		Phone:          data.Phone,
+		Name:           name,
+		Classification: data.Classification,
+		Type:           data.Type,
+		SpamScore:      &spamScore,
+		ChangeCount:    changeCount,
+		UserID:         userID,
+		Source:         data.Source,
+		UpdatedAt:      time.Now(),
+	}
+}
+
+func (app *application) savePhoneNumberChange(ctx context.Context, phoneNumberChange *store.PhoneNumberHistory) {
+	app.storeContact.PhoneNumberHistories.Create(ctx, phoneNumberChange)
 }
