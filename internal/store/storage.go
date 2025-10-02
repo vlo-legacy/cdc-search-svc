@@ -17,19 +17,9 @@ type Storage struct {
 	Users *UserStore
 }
 
-type StorageContact struct {
-	PhoneNumberHistories *PhoneNumberHistoryStore
-}
-
 func NewStorage(db *sql.DB) Storage {
 	return Storage{
 		Banks: &BankStore{db: db},
 		Users: &UserStore{db: db},
-	}
-}
-
-func NewStorageContact(db *sql.DB) StorageContact {
-	return StorageContact{
-		PhoneNumberHistories: &PhoneNumberHistoryStore{dbContact: db},
 	}
 }

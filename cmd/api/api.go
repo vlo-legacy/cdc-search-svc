@@ -26,13 +26,12 @@ import (
 )
 
 type application struct {
-	config       config
-	store        store.Storage
-	storeContact store.StorageContact
-	logger       *zap.SugaredLogger
-	wg           sync.WaitGroup
-	redisClient  *redis.ClusterClient
-	kafkaWriter  *kafka.Writer
+	config      config
+	store       store.Storage
+	logger      *zap.SugaredLogger
+	wg          sync.WaitGroup
+	redisClient *redis.ClusterClient
+	kafkaWriter *kafka.Writer
 
 	// Metrics counters
 	phoneNumberSuccessCount int64
@@ -44,13 +43,12 @@ type application struct {
 }
 
 type config struct {
-	port      int
-	db        dbConfig
-	dbContact dbConfig
-	env       string
-	version   string
-	redisCfg  redisConfig
-	kafkaCfg  kafkaConfig
+	port     int
+	db       dbConfig
+	env      string
+	version  string
+	redisCfg redisConfig
+	kafkaCfg kafkaConfig
 }
 
 type dbConfig struct {
