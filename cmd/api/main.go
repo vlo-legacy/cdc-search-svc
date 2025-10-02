@@ -45,13 +45,6 @@ func startApp() {
 			maxIdleTime:  env.GetString("DB_MAX_IDLE_TIME", "15m"),
 			maxLifetime:  env.GetString("DB_MAX_LIFETIME", "0m"),
 		},
-		dbContact: dbConfig{
-			dsn:          env.GetString("DB_CONTACT_DSN", ""),
-			maxOpenConns: env.GetInt("DB_CONTACT_MAX_OPEN_CONNS", 30),
-			maxIdleConns: env.GetInt("DB_CONTACT_MAX_IDLE_CONNS", 30),
-			maxIdleTime:  env.GetString("DB_CONTACT_MAX_IDLE_TIME", "15m"),
-			maxLifetime:  env.GetString("DB_CONTACT_MAX_LIFETIME", "0m"),
-		},
 		redisCfg: redisConfig{
 			addr:      env.GetString("REDIS_ADDR", "localhost:6379"),
 			username:  env.GetString("REDIS_USERNAME", ""),
@@ -69,7 +62,7 @@ func startApp() {
 	logger := zap.Must(zap.NewProduction()).Sugar()
 	defer logger.Sync()
 
-	database, err := db.New(
+	db, err := db.New(
 		cfg.db.dsn,
 		cfg.db.maxOpenConns,
 		cfg.db.maxIdleConns,
@@ -79,25 +72,10 @@ func startApp() {
 	if err != nil {
 		logger.Fatal(err)
 	}
-	defer database.Close()
+	defer db.Close()
 	logger.Info("database connection pool established")
 
-	storage := store.NewStorage(database)
-
-	dbContact, err := db.New(
-		cfg.dbContact.dsn,
-		cfg.dbContact.maxOpenConns,
-		cfg.dbContact.maxIdleConns,
-		cfg.dbContact.maxIdleTime,
-		cfg.dbContact.maxLifetime,
-	)
-	if err != nil {
-		logger.Fatal(err)
-	}
-	defer dbContact.Close()
-	logger.Info("database connection pool established")
-
-	storeContact := store.NewStorageContact(dbContact)
+	store := store.NewStorage(db)
 
 	addresses := []string{cfg.redisCfg.addr}
 	if cfg.redisCfg.addresses != "" {
@@ -136,12 +114,11 @@ func startApp() {
 	}
 
 	app := &application{
-		config:       cfg,
-		store:        storage,
-		storeContact: storeContact,
-		redisClient:  redisClusterClient,
-		logger:       logger,
-		kafkaWriter:  kafkaWriter,
+		config:      cfg,
+		store:       store,
+		redisClient: redisClusterClient,
+		logger:      logger,
+		kafkaWriter: kafkaWriter,
 	}
 
 	mux := app.mount()
