@@ -102,9 +102,9 @@ func startApp() {
 	}
 	defer kafkaWriter.Close()
 
-	env := env.GetString("ENV", "development")
+	envValue := env.GetString("ENV", "development")
 
-	if env == "production" {
+	if envValue == "production" && env.GetString("INSTANA_ENABLED", "false") == "true" {
 		instana.InitCollector(&instana.Options{
 			Service:           "cdc-search-svc",
 			EnableAutoProfile: true,
