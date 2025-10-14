@@ -12,7 +12,6 @@ import (
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/env"
 	"gitlab.osdev.cloud/f19/vlo/be/cdc-search-svc/internal/store"
 
-	instana "github.com/instana/go-sensor"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"go.uber.org/zap"
@@ -101,17 +100,6 @@ func startApp() {
 		RequiredAcks: kafka.RequireAll,
 	}
 	defer kafkaWriter.Close()
-
-	envValue := env.GetString("ENV", "development")
-
-	if envValue == "production" && env.GetString("INSTANA_ENABLED", "false") == "true" {
-		instana.InitCollector(&instana.Options{
-			Service:           "cdc-search-svc",
-			EnableAutoProfile: true,
-			Tracer:            instana.TracerOptions{},
-		})
-		logger.Info("Instana collector initialized")
-	}
 
 	app := &application{
 		config:      cfg,
